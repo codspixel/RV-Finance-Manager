@@ -1,0 +1,61 @@
+# =========================================================
+# RV Finance — Hostinger Apache / LiteSpeed Configuration
+# =========================================================
+Options -Indexes
+ServerSignature Off
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # 1. Force HTTPS on Live Hostinger Server
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+  # 2. Preserve Authorization Bearer Header (Critical for PHP FastCGI/LiteSpeed)
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+  # 3. Block direct access to sensitive directories, SQLite databases, keys & config files
+  RewriteRule ^api/storage(/.*)?$ - [F,L]
+  RewriteRule ^api/lib(/.*)?$ - [F,L]
+  RewriteRule ^api/config\.php$ - [F,L]
+  RewriteRule \.(db|db-wal|db-shm|sqlite|sqlite3|key|env|log|bak|sql)$ - [F,L,NC]
+
+  # 4. Route /api/* requests to PHP Front Controller without looping
+  RewriteCond %{REQUEST_URI} !^/api/index\.php
+  RewriteRule ^api(/.*)?$ api/index.php [QSA,L]
+
+  # 5. Serve existing static frontend files directly (assets, favicon, robots.txt, index.html)
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # 6. React Router SPA Fallback (never intercept /api/*)
+  RewriteCond %{REQUEST_URI} !^/api
+  RewriteRule ^ index.html [L]
+</IfModule>
+
+# Block direct file downloads for DB/config extensions
+<FilesMatch "\.(db|db-wal|db-shm|sqlite|sqlite3|key|env|log|bak|sql|ini)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# Security + Complete Search Engine No-Index Headers
+<IfModule mod_headers.c>
+  Header always set X-Robots-Tag "noindex, nofollow, noarchive, nosnippet"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set X-XSS-Protection "1; mode=block"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "geolocation=(), microphone=(), camera=(), payment=()"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" "expr=%{HTTPS} == 'on'"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://www.googleapis.com;"
+</IfModule>
